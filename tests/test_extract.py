@@ -1,6 +1,8 @@
 from unittest.mock import Mock
+
 import pytest
 import requests
+
 from weather_etl.extract import fetch, session
 
 

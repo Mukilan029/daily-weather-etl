@@ -1,71 +1,102 @@
 # Chennai weather ETL
 
-A Python pipeline for one row per completed Chennai day. It computes daily temperature extremes and mean, mean relative humidity, peak hourly wind speed and total rainfall. [Open-Meteo](https://open-meteo.com/en/docs) supplies model estimates at 13.0827° N, 80.2707° E. The fixture is an original response for 12 December 2026. Data and derived summaries are attributed to Open-Meteo under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The free API is intended for noncommercial use.
+[![Tests](https://github.com/Mukilan029/chennai-weather-etl/actions/workflows/ci.yml/badge.svg)](https://github.com/Mukilan029/chennai-weather-etl/actions/workflows/ci.yml)
+[![Daily load](https://github.com/Mukilan029/chennai-weather-etl/actions/workflows/daily_etl.yml/badge.svg)](https://github.com/Mukilan029/chennai-weather-etl/actions/workflows/daily_etl.yml)
+
+Every morning at **06:15 IST**, a Python job fetches the previous day's weather for Chennai from Open-Meteo. It checks all 24 hourly readings and writes one daily summary to PostgreSQL alongside the source response.
+
+## A day in Chennai
+
+The [sample response](tests/fixtures/chennai.json) for 12 December 2026 produces this row in `daily_weather`.
+
+| Date | Low °C | Mean °C | High °C | Mean humidity | Peak wind | Rain |
+|---|---:|---:|---:|---:|---:|---:|
+| 2026-12-12 | 23.0 | 26.38 | 29.7 | 70.83% | 11.8 km/h | 0.0 mm |
+
+The mean uses all 24 hourly temperatures. Peak wind is the highest hourly wind speed at 10 metres. Rainfall includes both rain and showers.
+
+[SQL queries](sql/analytics.sql) cover the seven-day moving average, the five hottest days and monthly rainfall. The monthly query reports the number of days available so you can spot partial months.
+
+## How the pipeline works
 
 ```mermaid
 flowchart LR
-  A[Open-Meteo] --> B[Requests]
-  B --> C[Raw JSON files]
-  B --> D[pandas daily aggregates]
-  D --> E{Valid batch?}
-  E -->|No| F[Log failure and exit]
-  E -->|Yes| G[PostgreSQL transaction]
-  G --> H[raw_weather]
-  G --> I[daily_weather]
+    A[Open-Meteo] --> B[Python requests]
+    B --> C[Raw JSON file]
+    B --> D[pandas]
+    D --> E{Checks pass?}
+    E -->|No| F[Log and stop]
+    E -->|Yes| G[PostgreSQL upsert]
+    G --> H[raw_weather]
+    G --> I[daily_weather]
 ```
 
-## Try it on Windows
+**Day boundaries.** Each request covers one calendar day in `Asia/Kolkata`. The job removes identical readings and checks each timestamp against the expected hours from midnight through 23:00. A missing hour or two different readings for the same hour stops the batch.
 
-From the project folder with Python 3.13 installed, run in PowerShell
+**Validation.** The [quality checks](weather_etl/quality.py) reject missing values, duplicate dates and inconsistent temperature summaries. The [configured limits](weather_etl/config.py) allow temperatures from −20 to 60 °C, humidity from 0 to 100%, wind speeds up to 400 km/h and rainfall up to 2,000 mm per day.
 
-```powershell
+**Recovery.** A first run loads seven completed days. Later runs refresh yesterday and fill any gaps in that window. For example, if the Tuesday run fails, Wednesday's run loads Monday and Tuesday together.
+
+**Storage.** Both [tables](sql/schema.sql) use `weather_date` as the primary key. A single transaction updates the JSONB payload in `raw_weather` and the summary in `daily_weather`. If either write fails, both roll back. Replaying a date replaces its previous values.
+
+## Run locally
+
+Use Python 3.13. You can try the full extraction and validation steps without a database or API key.
+
+```sh
+git clone https://github.com/Mukilan029/chennai-weather-etl.git
+cd chennai-weather-etl
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+```
+
+Activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` on macOS and Linux.
+
+```sh
 python -m pip install -r requirements-dev.txt
 python -m weather_etl --dry-run
-python -m pytest --cov=weather_etl
 ```
 
-Dry runs save JSON under `data/raw` and skip database access. Tests use fixtures. Set TEST_DATABASE_URL to an isolated PostgreSQL database to enable the transactional integration test. CI supplies PostgreSQL 16 automatically.
+Inspect the dated responses in `data/raw/`. A dry run skips all database access.
 
-## Connect PostgreSQL
+### Load PostgreSQL
 
-Create a [Neon Free project](https://console.neon.tech/) in AWS Singapore and create the database `weather_db`. Select that database in Connect. Copy .env.example to .env and replace the example URL with the TLS connection string. Keep it private. The role needs permission to create tables in the target schema. The first run applies [schema.sql](sql/schema.sql) automatically.
+Create a database named `weather_db` locally or on [Neon](https://console.neon.tech/). Copy [the environment template](.env.example) to `.env` and set `DATABASE_URL` to the connection string. The first run creates the tables, so the role needs permission to create them. Keep credentials out of Git.
 
-```powershell
-python -m weather_etl --backfill 7
-python -m weather_etl
-python -m weather_etl --date 2026-12-12
-```
-
-Choose a recent completed date for replay. The Forecast API has a limited history. Backfills accept 1–92 days. Default runs refresh yesterday and fill gaps in the last seven completed Asia/Kolkata days. Use explicit backfills after longer outages.
-
-## Data contract
-
-| Table | Fields |
+| Command | Purpose |
 |---|---|
-| raw_weather | weather_date (date primary key), payload (JSONB), retrieved_at (timestamptz) |
-| daily_weather | weather_date (date primary and foreign key), temp_min_c, temp_avg_c, temp_max_c, humidity_avg_pct, wind_max_kmh, rainfall_mm (numeric), loaded_at (timestamptz) |
+| `python -m weather_etl` | Run the daily job |
+| `python -m weather_etl --backfill 14` | Reload the last 14 completed days |
+| `python -m weather_etl --date YYYY-MM-DD` | Replay a specific recent day |
 
-Identical readings collapse before checking for all 24 local hours. Missing values, conflicting hours, duplicate days and out-of-range readings fail the batch. Bounds are −20 to 60 °C, 0–100% humidity, 0–400 km/h wind and 0–2,000 mm rainfall. Rainfall combines rain_sum and showers_sum. Both tables retain the latest valid version per date. Files retain the latest extracted JSON, even if validation fails.
-
-Run [analytics.sql](sql/analytics.sql) in the SQL editor for trailing averages, hottest days and monthly rainfall. Check coverage before interpreting partial months.
-
-## Automation and troubleshooting
-
-Publish on main. In GitHub Settings → Secrets and variables → Actions add DATABASE_URL as a repository secret. Under Actions select Daily Chennai weather → Run workflow. Verify seven matching dates on the initial run with
+Backfills accept 1–92 days. Check the loaded date range with this query.
 
 ```sql
-SELECT count(*), min(weather_date), max(weather_date)
-FROM daily_weather JOIN raw_weather USING (weather_date);
+SELECT count(*) AS matched_days,
+       min(weather_date) AS first_day,
+       max(weather_date) AS last_day
+FROM daily_weather
+JOIN raw_weather USING (weather_date);
 ```
 
-Pushes and pull requests run tests without production credentials. The daily workflow runs tests first, targets 06:15 IST (00:45 UTC) and keeps JSON artifacts for seven days. Inspect failed steps in Actions. For HTTP failures check availability after retries. For validation errors inspect the dated artifact before replaying. For connection errors check the secret, TLS and database permissions. GitHub may delay runs or disable public schedules after 60 days of inactivity. Re-enable the workflow in Actions and run manually to recover.
+### Tests
 
-## Optional container
+Run `python -m pytest --cov=weather_etl`. The tests use saved weather data and simulated HTTP failures. Set `TEST_DATABASE_URL` to a separate test database to include the upsert and rollback test. GitHub Actions provides PostgreSQL 16 for every push and pull request.
+
+### Docker
 
 ```sh
 docker build -t chennai-weather .
-docker run --rm --env-file .env chennai-weather --backfill 7
+docker run --rm --env-file .env chennai-weather
 ```
 
+## Scheduled runs
+
+The [daily workflow](.github/workflows/daily_etl.yml) runs the tests before loading data. To deploy a fork, add `DATABASE_URL` under **Settings → Secrets and variables → Actions**. Choose **Actions → Daily Chennai weather → Run workflow** on `main` for the initial load.
+
+If a run fails, check the job log for the affected date. The extractor retries transient HTTP failures up to three times. GitHub retains the raw JSON artifacts for seven days so you can inspect rejected readings. Rerun the workflow after the issue clears. Use a backfill for gaps older than a week.
+
+GitHub can [pause scheduled workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) after 60 days of inactivity in a public repository. Re-enable the workflow in the Actions tab if needed.
+
+## Data source
+
+[Open-Meteo Forecast API](https://open-meteo.com/en/docs) provides model estimates for Chennai at 13.0827° N, 80.2707° E. The sample and derived daily statistics use Open-Meteo data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This project uses the free noncommercial API.

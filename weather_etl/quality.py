@@ -13,9 +13,14 @@ def validate(rows, expected):
         raise ValueError(f"Missing, duplicate or unexpected dates: {dates}")
     for row in rows:
         day = row["weather_date"]
-        for key, source in [("temp_min_c", TEMP), ("temp_avg_c", TEMP),
-                            ("temp_max_c", TEMP), ("humidity_avg_pct", HUM),
-                            ("wind_max_kmh", WIND), ("rainfall_mm", "rainfall_mm")]:
+        for key, source in [
+            ("temp_min_c", TEMP),
+            ("temp_avg_c", TEMP),
+            ("temp_max_c", TEMP),
+            ("humidity_avg_pct", HUM),
+            ("wind_max_kmh", WIND),
+            ("rainfall_mm", "rainfall_mm"),
+        ]:
             check(day, key, row[key], LIMITS[source])
         if not row["temp_min_c"] <= row["temp_avg_c"] <= row["temp_max_c"]:
             raise ValueError(f"{day} inconsistent temperatures: {row}")

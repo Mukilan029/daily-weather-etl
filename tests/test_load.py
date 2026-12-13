@@ -1,7 +1,9 @@
 import os
-import pytest
+
 import psycopg
-from weather_etl.load import setup, load
+import pytest
+
+from weather_etl.load import load, setup
 from weather_etl.transform import transform
 
 
@@ -15,7 +17,9 @@ def test_atomic_upsert(day, payload):
         for _ in range(2):
             load(conn, {day: payload}, [row])
         with pytest.raises(psycopg.errors.CheckViolation):
-            load(conn, {day: {}}, [row | dict(rainfall_mm=-1)])
-        assert conn.execute("SELECT payload FROM raw_weather").fetchall() == [(payload,)]
+            load(conn, {day: {}}, [row | {"rainfall_mm": -1}])
+        assert conn.execute("SELECT payload FROM raw_weather").fetchall() == [
+            (payload,)
+        ]
         assert conn.execute("SELECT count(*) FROM daily_weather").fetchone() == (1,)
         conn.rollback()
