@@ -1,0 +1,5 @@
+*
+!weather_etl/
+!sql/
+!requirements.txt
+**/__pycache__/
