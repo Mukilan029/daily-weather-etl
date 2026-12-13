@@ -1,1 +1,1 @@
-"""Chennai weather ETL."""
+"""Daily Weather ETL."""

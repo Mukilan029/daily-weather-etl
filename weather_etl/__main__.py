@@ -25,7 +25,7 @@ def main():
     args = parser.parse_args()
     today = datetime.now(IST).date()
     if args.date and args.date >= today:
-        parser.error("Choose a completed Chennai day")
+        parser.error("Choose a completed day in Asia/Kolkata")
     if args.backfill is not None and not 1 <= args.backfill <= 92:
         parser.error("Backfill must be 1 to 92 days")
     days = (

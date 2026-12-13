@@ -13,4 +13,4 @@ def day():
 
 @pytest.fixture
 def payload():
-    return json.loads((ROOT / "tests/fixtures/chennai.json").read_bytes())
+    return json.loads((ROOT / "tests/fixtures/weather.json").read_bytes())

@@ -1,13 +1,13 @@
-# Chennai weather ETL
+# Daily Weather ETL
 
-[![Tests](https://github.com/Mukilan029/chennai-weather-etl/actions/workflows/ci.yml/badge.svg)](https://github.com/Mukilan029/chennai-weather-etl/actions/workflows/ci.yml)
-[![Daily load](https://github.com/Mukilan029/chennai-weather-etl/actions/workflows/daily_etl.yml/badge.svg)](https://github.com/Mukilan029/chennai-weather-etl/actions/workflows/daily_etl.yml)
+[![Tests](https://github.com/Mukilan029/daily-weather-etl/actions/workflows/ci.yml/badge.svg)](https://github.com/Mukilan029/daily-weather-etl/actions/workflows/ci.yml)
+[![Daily load](https://github.com/Mukilan029/daily-weather-etl/actions/workflows/daily_etl.yml/badge.svg)](https://github.com/Mukilan029/daily-weather-etl/actions/workflows/daily_etl.yml)
 
-Every morning at **06:15 IST**, a Python job fetches the previous day's weather for Chennai from Open-Meteo. It checks all 24 hourly readings and writes one daily summary to PostgreSQL alongside the source response.
+Every morning at **06:15 IST**, a Python job fetches the previous day's weather from Open-Meteo. It checks all 24 hourly readings and writes one daily summary to PostgreSQL alongside the source response.
 
-## A day in Chennai
+## Example output
 
-The [sample response](tests/fixtures/chennai.json) for 12 December 2026 produces this row in `daily_weather`.
+The [sample response](tests/fixtures/weather.json) for 12 December 2026 produces this row in `daily_weather`.
 
 | Date | Low °C | Mean °C | High °C | Mean humidity | Peak wind | Rain |
 |---|---:|---:|---:|---:|---:|---:|
@@ -44,8 +44,8 @@ flowchart LR
 Use Python 3.13. You can try the full extraction and validation steps without a database or API key.
 
 ```sh
-git clone https://github.com/Mukilan029/chennai-weather-etl.git
-cd chennai-weather-etl
+git clone https://github.com/Mukilan029/daily-weather-etl.git
+cd daily-weather-etl
 python -m venv .venv
 ```
 
@@ -85,13 +85,13 @@ Run `python -m pytest --cov=weather_etl`. The tests use saved weather data and s
 ### Docker
 
 ```sh
-docker build -t chennai-weather .
-docker run --rm --env-file .env chennai-weather
+docker build -t daily-weather-etl .
+docker run --rm --env-file .env daily-weather-etl
 ```
 
 ## Scheduled runs
 
-The [daily workflow](.github/workflows/daily_etl.yml) runs the tests before loading data. To deploy a fork, add `DATABASE_URL` under **Settings → Secrets and variables → Actions**. Choose **Actions → Daily Chennai weather → Run workflow** on `main` for the initial load.
+The [daily workflow](.github/workflows/daily_etl.yml) runs the tests before loading data. To deploy a fork, add `DATABASE_URL` under **Settings → Secrets and variables → Actions**. Choose **Actions → Daily weather load → Run workflow** on `main` for the initial load.
 
 If a run fails, check the job log for the affected date. The extractor retries transient HTTP failures up to three times. GitHub retains the raw JSON artifacts for seven days so you can inspect rejected readings. Rerun the workflow after the issue clears. Use a backfill for gaps older than a week.
 

@@ -1,11 +1,11 @@
-name: Daily Chennai weather
+name: Daily weather load
 on:
   schedule:
     - cron: '45 0 * * *'
   workflow_dispatch:
 permissions:
   contents: read
-concurrency: chennai-production
+concurrency: weather-production
 jobs:
   tests:
     uses: ./.github/workflows/ci.yml
@@ -26,6 +26,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: chennai-raw
+          name: weather-raw
           path: data/raw/*.json
           retention-days: 7
